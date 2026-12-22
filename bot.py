@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import logging
+import secrets
 
 from telegram import (
     Update,
@@ -15,15 +16,38 @@ from telegram.ext import (
     ContextTypes
 )
 
+
+# =========================
+# Configuration
+# =========================
+
 TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
-logging.basicConfig(level=logging.INFO)
+PORT = int(os.getenv("PORT", "10000"))
+
+RENDER_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET") or secrets.token_urlsafe(32)
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO
+)
+
+logger = logging.getLogger(__name__)
+
+
+# =========================
+# Database
+# =========================
 
 db = sqlite3.connect(
     "channels.db",
     check_same_thread=False
 )
+
+db.execute("PRAGMA journal_mode=WAL")
 
 db.execute("""
 CREATE TABLE IF NOT EXISTS channels (
@@ -54,21 +78,30 @@ db.commit()
 
 
 def get_points(user_id):
+
     db.execute(
         "INSERT OR IGNORE INTO users (user_id) VALUES (?)",
         (user_id,)
     )
+
     db.commit()
 
-    return db.execute(
+    result = db.execute(
         "SELECT points FROM users WHERE user_id=?",
         (user_id,)
-    ).fetchone()[0]
+    ).fetchone()
 
+    return result[0]
+
+
+# =========================
+# Main Menu
+# =========================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     user_id = update.effective_user.id
+
     points = get_points(user_id)
 
     keyboard = [
@@ -106,39 +139,53 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# =========================
+# Add Channel Help
+# =========================
+
 async def add_help(update, context):
 
-    await update.callback_query.answer()
-
     await update.callback_query.message.reply_text(
-        "برای ثبت کانال از این دستور استفاده کن:\n\n"
+        "برای ثبت کانال از دستور زیر استفاده کن:\n\n"
         "/addchannel @username توضیحات کانال\n\n"
-        "نکته: ربات باید در کانال ادمین باشد و "
-        "شما نیز مدیر آن کانال باشید."
+        "نکته:\n"
+        "۱. ربات باید در کانال ادمین باشد.\n"
+        "۲. شما نیز باید مدیر کانال باشید.\n"
+        "۳. کانال باید عمومی باشد."
     )
 
+
+# =========================
+# Add Channel
+# =========================
 
 async def add_channel(update, context):
 
     if len(context.args) < 2:
+
         await update.message.reply_text(
-            "فرمت صحیح:\n"
+            "فرمت صحیح:\n\n"
             "/addchannel @channel توضیحات"
         )
+
         return
 
     username = context.args[0].replace("@", "")
 
     if not username.replace("_", "").isalnum():
+
         await update.message.reply_text(
             "نام کاربری کانال معتبر نیست."
         )
+
         return
 
     description = " ".join(context.args[1:])
+
     user_id = update.effective_user.id
 
     try:
+
         chat = await context.bot.get_chat("@" + username)
 
         bot_member = await context.bot.get_chat_member(
@@ -147,9 +194,11 @@ async def add_channel(update, context):
         )
 
         if bot_member.status != "administrator":
+
             await update.message.reply_text(
                 "ابتدا ربات را در کانال ادمین کن."
             )
+
             return
 
         owner = await context.bot.get_chat_member(
@@ -158,9 +207,11 @@ async def add_channel(update, context):
         )
 
         if owner.status not in ("administrator", "creator"):
+
             await update.message.reply_text(
                 "فقط مدیران کانال می‌توانند آن را ثبت کنند."
             )
+
             return
 
         db.execute(
@@ -189,15 +240,18 @@ async def add_channel(update, context):
             "این کانال قبلاً ثبت شده است."
         )
 
-    except Exception as e:
+    except Exception:
 
-        logging.error(str(e))
+        logger.exception("Channel registration failed")
 
         await update.message.reply_text(
-            "ثبت کانال انجام نشد. "
-            "عمومی بودن کانال و دسترسی ربات را بررسی کن."
+            "ثبت کانال انجام نشد. دسترسی ربات و عمومی بودن کانال را بررسی کن."
         )
 
+
+# =========================
+# Show Tasks
+# =========================
 
 async def show_tasks(query, context):
 
@@ -228,19 +282,30 @@ async def show_tasks(query, context):
             continue
 
         try:
+
             member = await context.bot.get_chat_member(
                 chat_id,
                 user_id
             )
 
-            if member.status in (
-                "member",
-                "administrator",
-                "creator"
-            ):
+            is_member = (
+                member.status in (
+                    "member",
+                    "administrator",
+                    "creator"
+                )
+                or (
+                    member.status == "restricted"
+                    and getattr(member, "is_member", False)
+                )
+            )
+
+            if is_member:
                 continue
 
         except Exception:
+
+            logger.exception("Membership lookup failed")
             continue
 
         keyboard.append([
@@ -264,24 +329,24 @@ async def show_tasks(query, context):
 
     await query.message.reply_text(
         "📢 مأموریت‌های موجود:\n\n"
-        "در صورت تمایل وارد کانال شو و سپس "
-        "عضویت خودت را بررسی کن.\n"
-        "هر عضویت تأییدشده ۱۰ امتیاز دارد.",
+        "برای مشاهده کانال روی دکمه آن بزن.\n"
+        "پس از عضویت، بررسی عضویت را انتخاب کن.\n\n"
+        "⭐ هر عضویت تأییدشده: ۱۰ امتیاز",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
+
+# =========================
+# Verify Membership
+# =========================
 
 async def verify(update, context):
 
     query = update.callback_query
 
-    await query.answer()
-
     user_id = query.from_user.id
 
-    channel_id = int(
-        query.data.split("_")[1]
-    )
+    channel_id = int(query.data.split("_")[1])
 
     channel = db.execute(
         """
@@ -293,31 +358,23 @@ async def verify(update, context):
     ).fetchone()
 
     if not channel:
-        await query.message.reply_text(
-            "این مأموریت دیگر وجود ندارد."
+
+        await query.answer(
+            "این مأموریت دیگر وجود ندارد.",
+            show_alert=True
         )
+
         return
 
     chat_id, owner_id = channel
 
     if owner_id == user_id:
-        await query.message.reply_text(
-            "نمی‌توانی برای کانال خودت امتیاز بگیری."
-        )
-        return
 
-    done = db.execute(
-        """
-        SELECT 1 FROM completed
-        WHERE user_id=? AND channel_id=?
-        """,
-        (user_id, channel_id)
-    ).fetchone()
-
-    if done:
-        await query.message.reply_text(
-            "این مأموریت قبلاً ثبت شده است."
+        await query.answer(
+            "نمی‌توانی برای کانال خودت امتیاز بگیری.",
+            show_alert=True
         )
+
         return
 
     try:
@@ -327,25 +384,44 @@ async def verify(update, context):
             user_id
         )
 
-        if member.status not in (
-            "member",
-            "administrator",
-            "creator"
-        ):
-
-            await query.message.reply_text(
-                "هنوز عضویت شما تأیید نشده است."
+        is_member = (
+            member.status in (
+                "member",
+                "administrator",
+                "creator"
             )
+            or (
+                member.status == "restricted"
+                and getattr(member, "is_member", False)
+            )
+        )
+
+        if not is_member:
+
+            await query.answer(
+                "هنوز عضویت شما تأیید نشده است.",
+                show_alert=True
+            )
+
             return
 
-        db.execute(
+        cursor = db.execute(
             """
-            INSERT INTO completed
+            INSERT OR IGNORE INTO completed
             (user_id, channel_id)
             VALUES (?, ?)
             """,
             (user_id, channel_id)
         )
+
+        if cursor.rowcount == 0:
+
+            await query.answer(
+                "این مأموریت قبلاً ثبت شده است.",
+                show_alert=True
+            )
+
+            return
 
         db.execute(
             """
@@ -366,20 +442,28 @@ async def verify(update, context):
 
         db.commit()
 
+        await query.answer("عضویت تأیید شد!")
+
         await query.message.reply_text(
-            "✅ عضویت تأیید شد!\n"
+            "✅ عضویت تأیید شد!\n\n"
             "⭐ ۱۰ امتیاز دریافت کردی."
         )
 
-    except Exception as e:
+    except Exception:
 
-        logging.error(str(e))
+        db.rollback()
 
-        await query.message.reply_text(
-            "بررسی عضویت انجام نشد. "
-            "دسترسی ربات را بررسی کن."
+        logger.exception("Membership verification failed")
+
+        await query.answer(
+            "بررسی عضویت انجام نشد.",
+            show_alert=True
         )
 
+
+# =========================
+# My Channels
+# =========================
 
 async def my_channels(update, context):
 
@@ -396,22 +480,27 @@ async def my_channels(update, context):
 
     if not result:
 
-        await update.message.reply_text(
+        await update.effective_message.reply_text(
             "هنوز کانالی ثبت نکرده‌ای."
         )
+
         return
 
-    text = "📋 کانال‌های شما:\n\n"
+    message = "📋 کانال‌های شما:\n\n"
 
     for username, description in result:
 
-        text += (
+        message += (
             f"📢 @{username}\n"
-            f"{description}\n\n"
+            f"{description or ''}\n\n"
         )
 
-    await update.message.reply_text(text)
+    await update.effective_message.reply_text(message)
 
+
+# =========================
+# Points
+# =========================
 
 async def points(update, context):
 
@@ -419,14 +508,19 @@ async def points(update, context):
 
     amount = get_points(user_id)
 
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         f"💰 موجودی امتیاز شما: {amount}"
     )
 
 
+# =========================
+# Statistics
+# =========================
+
 async def stats(update, context):
 
     if update.effective_user.id != ADMIN_ID:
+
         return
 
     users = db.execute(
@@ -449,40 +543,97 @@ async def stats(update, context):
     )
 
 
+# =========================
+# Buttons
+# =========================
+
 async def buttons(update, context):
 
     query = update.callback_query
 
+    await query.answer()
+
     if query.data == "add_help":
+
         await add_help(update, context)
 
     elif query.data == "tasks":
-        await query.answer()
+
         await show_tasks(query, context)
 
     elif query.data == "mine":
-        await query.answer()
-        await my_channels(update, context)
+
+        result = db.execute(
+            """
+            SELECT username, description
+            FROM channels
+            WHERE owner_id=?
+            """,
+            (query.from_user.id,)
+        ).fetchall()
+
+        if not result:
+
+            await query.message.reply_text(
+                "هنوز کانالی ثبت نکرده‌ای."
+            )
+
+            return
+
+        message = "📋 کانال‌های شما:\n\n"
+
+        for username, description in result:
+
+            message += f"📢 @{username}\n{description or ''}\n\n"
+
+        await query.message.reply_text(message)
 
     elif query.data == "points":
-        await query.answer()
-        await points(update, context)
 
+        amount = get_points(query.from_user.id)
+
+        await query.message.reply_text(
+            f"💰 موجودی امتیاز شما: {amount}"
+        )
+
+
+# =========================
+# Main
+# =========================
 
 def main():
 
     if not TOKEN:
+
         raise RuntimeError(
             "BOT_TOKEN تنظیم نشده است."
+        )
+
+    if not RENDER_URL:
+
+        raise RuntimeError(
+            "RENDER_EXTERNAL_URL تنظیم نشده است."
         )
 
     app = Application.builder().token(TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("addchannel", add_channel))
-    app.add_handler(CommandHandler("channels", my_channels))
-    app.add_handler(CommandHandler("points", points))
-    app.add_handler(CommandHandler("stats", stats))
+
+    app.add_handler(
+        CommandHandler("addchannel", add_channel)
+    )
+
+    app.add_handler(
+        CommandHandler("channels", my_channels)
+    )
+
+    app.add_handler(
+        CommandHandler("points", points)
+    )
+
+    app.add_handler(
+        CommandHandler("stats", stats)
+    )
 
     app.add_handler(
         CallbackQueryHandler(
@@ -495,10 +646,18 @@ def main():
         CallbackQueryHandler(buttons)
     )
 
-    print("BOT STARTED")
+    logger.info("Starting Telegram bot with webhook...")
 
-    app.run_polling()
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=PORT,
+        url_path="telegram",
+        webhook_url=f"{RENDER_URL}/telegram",
+        secret_token=WEBHOOK_SECRET,
+        drop_pending_updates=True
+    )
 
 
 if __name__ == "__main__":
+
     main()
