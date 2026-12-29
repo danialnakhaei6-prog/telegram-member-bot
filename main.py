@@ -19,7 +19,7 @@ from handlers.poems import show_poem, random_poem
 from handlers.search import start_search, receive_search_query
 from handlers.hafez import hafez_faal
 from handlers.favorites import toggle_favorite, show_favorites
-from handlers.analysis import show_rhyme
+from handlers.analysis import show_rhyme, show_rhythm
 
 logging.basicConfig(
 format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -61,19 +61,18 @@ try:
 
     elif data.startswith("rhyme:"):
 
-        poem_id = int(data.split(":", 1)[1])
-
         await show_rhyme(
             update,
             context,
-            poem_id
+            int(data.split(":", 1)[1])
         )
 
     elif data.startswith("rhythm:"):
 
-        await query.answer(
-            "بررسی وزن شعر هنوز در حال توسعه است.",
-            show_alert=True
+        await show_rhythm(
+            update,
+            context,
+            int(data.split(":", 1)[1])
         )
 
     elif data == "noop":
