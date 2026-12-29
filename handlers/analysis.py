@@ -4,96 +4,132 @@ from telegram.ext import ContextTypes
 from services.ganjoor import ganjoor
 from services.formatter import get_field, safe_text
 
+def format_rhyme_result(data):
 
-def extract_rhyme_words(poem):
+if not isinstance(data, dict):
+    return None
 
-    content = get_field(
-        poem,
-        "plainText",
-        "PlainText",
-        "text",
-        "Text",
-        default=""
+rhyme = get_field(data, "rhyme", "Rhyme")
+rhyme_letter = get_field(
+    data,
+    "rhyme_letter",
+    "RhymeLetter"
+)
+
+if not rhyme:
+    return None
+
+return (
+    "🔍 <b>نتیجه بررسی قافیه</b>\n\n"
+    f"قافیه: <b>{safe_text(rhyme)}</b>\n"
+    f"حرف قافیه: <b>{safe_text(rhyme_letter)}</b>"
+)
+
+def format_rhythm_result(data):
+
+if not isinstance(data, dict):
+    return None
+
+metre = get_field(data, "metre", "Metre")
+
+if not isinstance(metre, dict):
+    return None
+
+rhythm = get_field(metre, "rhythm", "Rhythm")
+
+if not rhythm:
+    return None
+
+confidence = get_field(
+    data,
+    "confidence",
+    "Confidence"
+)
+
+result = (
+    "📏 <b>نتیجه بررسی وزن عروضی</b>\n\n"
+    f"وزن شعر:\n<b>{safe_text(rhythm)}</b>\n"
+)
+
+if confidence is not None:
+    result += (
+        f"\nمیزان اطمینان موتور تحلیل: "
+        f"{safe_text(confidence)}"
     )
 
-    if not content:
-        return []
+alternatives = get_field(
+    data,
+    "alternatives",
+    "Alternatives",
+    default=[]
+)
 
-    lines = []
+if isinstance(alternatives, list) and alternatives:
 
-    for line in content.splitlines():
+    result += "\n\n<b>وزن‌های احتمالی دیگر:</b>\n"
 
-        line = line.strip()
+    for item in alternatives[:3]:
 
-        if not line:
+        if not isinstance(item, dict):
             continue
 
-        words = line.split()
+        alternative = get_field(
+            item,
+            "rhythm",
+            "Rhythm"
+        )
 
-        if words:
-            lines.append(words[-1])
+        if alternative:
+            result += f"• {safe_text(alternative)}\n"
 
-    return lines
-
+return result
 
 async def show_rhyme(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-    poem_id: int
+update: Update,
+context: ContextTypes.DEFAULT_TYPE,
+poem_id: int
 ):
 
-    query = update.callback_query
-    await query.answer()
+query = update.callback_query
+await query.answer()
 
-    poem = await ganjoor.get_poem(poem_id)
+data = await ganjoor.analyze_rhyme(poem_id)
 
-    if not isinstance(poem, dict):
+result = format_rhyme_result(data)
 
-        await query.message.reply_text(
-            "⚠️ دریافت شعر ناموفق بود."
-        )
-
-        return
-
-    title = safe_text(
-        get_field(
-            poem,
-            "title",
-            "Title",
-            default="بدون عنوان"
-        )
-    )
-
-    rhyme_words = extract_rhyme_words(poem)
-
-    if not rhyme_words:
-
-        await query.message.reply_text(
-            "⚠️ متن شعر برای بررسی قافیه در دسترس نیست."
-        )
-
-        return
-
-    result = (
-        "🔍 <b>بررسی قافیه شعر</b>\n\n"
-        f"📜 عنوان: {title}\n\n"
-        "واژه‌های پایانی مصراع‌ها:\n\n"
-    )
-
-    for index, word in enumerate(rhyme_words, 1):
-
-        result += (
-            f"{index}. {safe_text(word)}\n"
-        )
-
-    result += (
-        "\n"
-        "━━━━━━━━━━━━━━\n"
-        "📌 این مرحله واژه‌های پایانی را استخراج می‌کند؛ "
-        "تشخیص قطعی قافیه به بررسی آوایی نیاز دارد."
-    )
+if not result:
 
     await query.message.reply_text(
-        result,
-        parse_mode="HTML"
+        "⚠️ برای این شعر قافیه قابل تشخیصی پیدا نشد."
     )
+    return
+
+await query.message.reply_text(
+    result,
+    parse_mode="HTML"
+)
+
+async def show_rhythm(
+update: Update,
+context: ContextTypes.DEFAULT_TYPE,
+poem_id: int
+):
+
+query = update.callback_query
+await query.answer()
+
+data = await ganjoor.analyze_rhythm(poem_id)
+
+result = format_rhythm_result(data)
+
+if not result:
+
+    await query.message.reply_text(
+        "⚠️ تحلیل وزن این شعر موفق نبود یا وزن مشخصی پیدا نشد."
+    )
+    return
+
+await query.message.reply_text(
+    result,
+    parse_mode="HTML"
+)
