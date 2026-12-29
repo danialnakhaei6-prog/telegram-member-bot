@@ -16,11 +16,8 @@ from database import initialize_database
 from handlers.start import start_command
 from handlers.poets import show_poets, show_poet_details
 from handlers.poems import show_poem, random_poem
+from handlers.search import start_search, receive_search_query
 
-
-# -----------------------------
-# Logging
-# -----------------------------
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -30,18 +27,11 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-# -----------------------------
-# Callback Router
-# -----------------------------
-
-async def callback_router(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def callback_router(update, context):
 
     query = update.callback_query
 
-    if query is None or not query.data:
+    if not query or not query.data:
         return
 
     data = query.data
@@ -49,87 +39,63 @@ async def callback_router(
     try:
 
         if data.startswith("poet:"):
-
-            slug = data.split(":", 1)[1]
-
             await show_poet_details(
                 update,
                 context,
-                slug
+                data.split(":", 1)[1]
             )
 
         elif data.startswith("poem:"):
-
-            poem_id = int(data.split(":", 1)[1])
-
             await show_poem(
                 update,
                 context,
-                poem_id
+                int(data.split(":", 1)[1])
             )
 
         elif data == "noop":
-
             await query.answer()
 
         else:
-
             await query.answer(
                 "این قابلیت هنوز فعال نشده است.",
                 show_alert=True
             )
 
-    except (ValueError, IndexError):
-
-        await query.answer(
-            "اطلاعات درخواست معتبر نیست.",
-            show_alert=True
-        )
-
     except Exception:
-
         logger.exception("Callback error")
 
-        await query.answer(
-            "خطایی رخ داد. دوباره تلاش کنید.",
-            show_alert=True
-        )
 
+async def menu_router(update, context):
 
-# -----------------------------
-# Menu Router
-# -----------------------------
+    message = update.effective_message
+    text = message.text
 
-async def menu_router(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+    if context.user_data.get("waiting_for_search"):
 
-    text = update.effective_message.text
+        if text == "❌ لغو جستجو":
+            context.user_data["waiting_for_search"] = False
+            await message.reply_text("جستجو لغو شد.")
+            return
+
+        await receive_search_query(update, context)
+        return
 
     if text == "📚 فهرست شاعران":
-
         await show_poets(update, context)
 
-    elif text == "🎲 شعر تصادفی":
+    elif text == "🔎 جستجوی اشعار":
+        await start_search(update, context)
 
+    elif text == "🎲 شعر تصادفی":
         await random_poem(update, context)
 
     else:
-
-        await update.effective_message.reply_text(
-            "این بخش در حال آماده‌سازی است."
+        await message.reply_text(
+            "این بخش هنوز فعال نشده است."
         )
 
 
-# -----------------------------
-# Error Handler
-# -----------------------------
-
-async def error_handler(
-    update: object,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def error_handler(update, context):
 
     logger.error(
         "Unhandled exception",
@@ -137,14 +103,7 @@ async def error_handler(
     )
 
 
-# -----------------------------
-# Main
-# -----------------------------
-
 def main():
-
-    if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN is missing.")
 
     initialize_database()
 
