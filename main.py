@@ -2,12 +2,11 @@ import logging
 
 from telegram import Update
 from telegram.ext import (
-Application,
-CommandHandler,
-MessageHandler,
-CallbackQueryHandler,
-ContextTypes,
-filters,
+    Application,
+    CommandHandler,
+    MessageHandler,
+    CallbackQueryHandler,
+    filters,
 )
 
 from config import BOT_TOKEN
@@ -21,162 +20,145 @@ from handlers.hafez import hafez_faal
 from handlers.favorites import toggle_favorite, show_favorites
 from handlers.analysis import show_rhyme, show_rhythm
 
+
 logging.basicConfig(
-format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
 )
 
-logger = logging.getLogger(name)
+logger = logging.getLogger(__name__)
+
 
 async def callback_router(update, context):
 
-query = update.callback_query
+    query = update.callback_query
 
-if not query or not query.data:
-    return
+    if not query or not query.data:
+        return
 
-data = query.data
-
-try:
-
-    if data.startswith("poet:"):
-
-        await show_poet_details(
-            update,
-            context,
-            data.split(":", 1)[1]
-        )
-
-    elif data.startswith("poem:"):
-
-        await show_poem(
-            update,
-            context,
-            int(data.split(":", 1)[1])
-        )
-
-    elif data.startswith("favorite:"):
-
-        await toggle_favorite(update, context)
-
-    elif data.startswith("rhyme:"):
-
-        await show_rhyme(
-            update,
-            context,
-            int(data.split(":", 1)[1])
-        )
-
-    elif data.startswith("rhythm:"):
-
-        await show_rhythm(
-            update,
-            context,
-            int(data.split(":", 1)[1])
-        )
-
-    elif data == "noop":
-
-        await query.answer()
-
-    else:
-
-        await query.answer(
-            "این قابلیت هنوز فعال نشده است.",
-            show_alert=True
-        )
-
-except Exception:
-
-    logger.exception("Callback error")
+    data = query.data
 
     try:
-        await query.answer(
-            "خطایی رخ داد.",
-            show_alert=True
-        )
+
+        if data.startswith("poet:"):
+            await show_poet_details(
+                update, context, data.split(":", 1)[1]
+            )
+
+        elif data.startswith("poem:"):
+            await show_poem(
+                update, context, int(data.split(":", 1)[1])
+            )
+
+        elif data.startswith("favorite:"):
+            await toggle_favorite(update, context)
+
+        elif data.startswith("rhyme:"):
+            await show_rhyme(
+                update, context, int(data.split(":", 1)[1])
+            )
+
+        elif data.startswith("rhythm:"):
+            await show_rhythm(
+                update, context, int(data.split(":", 1)[1])
+            )
+
+        elif data == "noop":
+            await query.answer()
+
+        else:
+            await query.answer(
+                "این قابلیت هنوز فعال نشده است.",
+                show_alert=True
+            )
+
     except Exception:
-        pass
+        logger.exception("Callback error")
+
+        try:
+            await query.answer(
+                "خطایی رخ داد.",
+                show_alert=True
+            )
+        except Exception:
+            pass
+
 
 async def menu_router(update, context):
 
-message = update.effective_message
-text = message.text
+    message = update.effective_message
+    text = message.text
 
-if context.user_data.get("waiting_for_search"):
+    if context.user_data.get("waiting_for_search"):
+        await receive_search_query(update, context)
+        return
 
-    await receive_search_query(update, context)
-    return
+    if text == "📚 فهرست شاعران":
+        await show_poets(update, context)
 
-if text == "📚 فهرست شاعران":
+    elif text == "🔎 جستجوی اشعار":
+        await start_search(update, context)
 
-    await show_poets(update, context)
+    elif text == "🎲 شعر تصادفی":
+        await random_poem(update, context)
 
-elif text == "🔎 جستجوی اشعار":
+    elif text == "🔮 فال حافظ":
+        await hafez_faal(update, context)
 
-    await start_search(update, context)
+    elif text == "❤️ علاقه‌مندی‌های من":
+        await show_favorites(update, context)
 
-elif text == "🎲 شعر تصادفی":
+    else:
+        await message.reply_text(
+            "این بخش هنوز فعال نشده است."
+        )
 
-    await random_poem(update, context)
-
-elif text == "🔮 فال حافظ":
-
-    await hafez_faal(update, context)
-
-elif text == "❤️ علاقه‌مندی‌های من":
-
-    await show_favorites(update, context)
-
-else:
-
-    await message.reply_text(
-        "این بخش هنوز فعال نشده است."
-    )
 
 async def error_handler(update, context):
 
-logger.error(
-    "Unhandled exception",
-    exc_info=context.error
-)
+    logger.error(
+        "Unhandled exception",
+        exc_info=context.error
+    )
+
 
 def main():
 
-initialize_database()
+    initialize_database()
 
-application = (
-    Application.builder()
-    .token(BOT_TOKEN)
-    .build()
-)
-
-application.add_handler(
-    CommandHandler("start", start_command)
-)
-
-application.add_handler(
-    CommandHandler("poets", show_poets)
-)
-
-application.add_handler(
-    CallbackQueryHandler(callback_router)
-)
-
-application.add_handler(
-    MessageHandler(
-        filters.TEXT & ~filters.COMMAND,
-        menu_router
+    application = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .build()
     )
-)
 
-application.add_error_handler(error_handler)
+    application.add_handler(
+        CommandHandler("start", start_command)
+    )
 
-logger.info("Ganjineh Parsi is starting...")
+    application.add_handler(
+        CommandHandler("poets", show_poets)
+    )
 
-application.run_polling(
-    allowed_updates=Update.ALL_TYPES
-)
+    application.add_handler(
+        CallbackQueryHandler(callback_router)
+    )
 
-if name == "main":
-main()
+    application.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            menu_router
+        )
+    )
+
+    application.add_error_handler(error_handler)
+
+    logger.info("Ganjineh Parsi is starting...")
+
+    application.run_polling(
+        allowed_updates=Update.ALL_TYPES
+    )
+
+
+if __name__ == "__main__":
+    main()
