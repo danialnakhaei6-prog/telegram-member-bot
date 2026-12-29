@@ -1,128 +1,145 @@
 from html import escape
 
-
 def safe_text(value, default="نامشخص"):
 
-    if value is None:
-        return default
+if value is None:
+    return default
 
-    value = str(value).strip()
+value = str(value).strip()
 
-    return escape(value) if value else default
+if not value:
+    return default
 
+return escape(value, quote=True)
 
 def get_field(data, *names, default=None):
 
-    if not isinstance(data, dict):
-        return default
-
-    for name in names:
-
-        value = data.get(name)
-
-        if value is not None:
-            return value
-
+if not isinstance(data, dict):
     return default
 
+for name in names:
+
+    value = data.get(name)
+
+    if value is not None and value != "":
+        return value
+
+return default
 
 def format_poet(poet):
 
-    name = safe_text(
-        get_field(
-            poet,
-            "nickname",
-            "Nickname",
-            "name",
-            "Name"
-        )
-    )
+if not isinstance(poet, dict):
+    return "اطلاعات شاعر در دسترس نیست."
 
-    biography = safe_text(
-        get_field(
-            poet,
-            "biography",
-            "Biography"
-        ),
-        "زندگی‌نامه‌ای ثبت نشده است."
+name = safe_text(
+    get_field(
+        poet,
+        "nickname",
+        "Nickname",
+        "name",
+        "Name"
     )
+)
 
-    return (
-        f"✍️ <b>{name}</b>\n\n"
-        f"📖 <b>زندگی‌نامه:</b>\n"
-        f"{biography}"
-    )
+biography = safe_text(
+    get_field(
+        poet,
+        "biography",
+        "Biography"
+    ),
+    "زندگی‌نامه‌ای ثبت نشده است."
+)
 
+return (
+    f"✍️ <b>{name}</b>\n\n"
+    f"📖 <b>زندگی‌نامه:</b>\n"
+    f"{biography}"
+)
 
 def format_poem(poem):
 
-    title = safe_text(
-        get_field(
-            poem,
-            "title",
-            "Title"
-        ),
-        "بدون عنوان"
-    )
+if not isinstance(poem, dict):
+    return "اطلاعات شعر در دسترس نیست."
 
-    poet = get_field(
+title = safe_text(
+    get_field(
         poem,
-        "poet",
-        "Poet",
-        default={}
-    )
+        "title",
+        "Title"
+    ),
+    "بدون عنوان"
+)
 
-    poet_name = safe_text(
-        get_field(
-            poet,
-            "nickname",
-            "Nickname",
-            "name",
-            "Name"
-        )
-    )
+poet = get_field(
+    poem,
+    "poet",
+    "Poet",
+    default={}
+)
 
-    content = get_field(
+poet_name = safe_text(
+    get_field(
+        poet,
+        "nickname",
+        "Nickname",
+        "name",
+        "Name"
+    )
+)
+
+content = get_field(
+    poem,
+    "plainText",
+    "PlainText",
+    "text",
+    "Text"
+)
+
+if not content:
+
+    verses = get_field(
         poem,
-        "plainText",
-        "PlainText",
-        "text",
-        "Text"
+        "verses",
+        "Verses",
+        default=[]
     )
 
-    if not content:
+    lines = []
 
-        verses = get_field(
-            poem,
-            "verses",
-            "Verses",
-            default=[]
-        )
-
-        lines = []
+    if isinstance(verses, list):
 
         for verse in verses:
 
-            if isinstance(verse, dict):
+            if not isinstance(verse, dict):
+                continue
 
-                line = get_field(
-                    verse,
-                    "text",
-                    "Text"
-                )
+            first = get_field(
+                verse,
+                "text",
+                "Text"
+            )
 
-                if line:
-                    lines.append(str(line))
+            second = get_field(
+                verse,
+                "text2",
+                "Text2"
+            )
 
-        content = "\n".join(lines)
+            if first:
+                lines.append(str(first))
 
-    content = safe_text(
-        content,
-        "متن شعر در دسترس نیست."
-    )
+            if second:
+                lines.append(str(second))
 
-    return (
-        f"📜 <b>{title}</b>\n"
-        f"✍️ شاعر: {poet_name}\n\n"
-        f"{content}"
-    )
+    content = "\n".join(lines)
+
+content = safe_text(
+    content,
+    "متن شعر در دسترس نیست."
+)
+
+return (
+    f"📜 <b>{title}</b>\n"
+    f"✍️ شاعر: {poet_name}\n\n"
+    f"{content}"
+)
