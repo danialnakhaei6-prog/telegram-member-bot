@@ -18,6 +18,7 @@ from handlers.poets import show_poets, show_poet_details
 from handlers.poems import show_poem, random_poem
 from handlers.search import start_search, receive_search_query
 from handlers.hafez import hafez_faal
+from handlers.favorites import toggle_favorite, show_favorites
 
 
 logging.basicConfig(
@@ -40,6 +41,7 @@ async def callback_router(update, context):
     try:
 
         if data.startswith("poet:"):
+
             await show_poet_details(
                 update,
                 context,
@@ -47,28 +49,39 @@ async def callback_router(update, context):
             )
 
         elif data.startswith("poem:"):
+
             await show_poem(
                 update,
                 context,
                 int(data.split(":", 1)[1])
             )
 
+        elif data.startswith("favorite:"):
+
+            await toggle_favorite(update, context)
+
         elif data == "noop":
+
             await query.answer()
 
         else:
+
             await query.answer(
                 "این قابلیت هنوز فعال نشده است.",
                 show_alert=True
             )
 
     except Exception:
+
         logger.exception("Callback error")
 
-        await query.answer(
-            "خطایی رخ داد.",
-            show_alert=True
-        )
+        try:
+            await query.answer(
+                "خطایی رخ داد.",
+                show_alert=True
+            )
+        except Exception:
+            pass
 
 
 async def menu_router(update, context):
@@ -96,6 +109,10 @@ async def menu_router(update, context):
     elif text == "🔮 فال حافظ":
 
         await hafez_faal(update, context)
+
+    elif text == "❤️ علاقه‌مندی‌ها":
+
+        await show_favorites(update, context)
 
     else:
 
