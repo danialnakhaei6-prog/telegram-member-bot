@@ -17,6 +17,7 @@ from handlers.start import start_command
 from handlers.poets import show_poets, show_poet_details
 from handlers.poems import show_poem, random_poem
 from handlers.search import start_search, receive_search_query
+from handlers.hafez import hafez_faal
 
 
 logging.basicConfig(
@@ -64,6 +65,11 @@ async def callback_router(update, context):
     except Exception:
         logger.exception("Callback error")
 
+        await query.answer(
+            "خطایی رخ داد.",
+            show_alert=True
+        )
+
 
 async def menu_router(update, context):
 
@@ -72,24 +78,27 @@ async def menu_router(update, context):
 
     if context.user_data.get("waiting_for_search"):
 
-        if text == "❌ لغو جستجو":
-            context.user_data["waiting_for_search"] = False
-            await message.reply_text("جستجو لغو شد.")
-            return
-
         await receive_search_query(update, context)
         return
 
     if text == "📚 فهرست شاعران":
+
         await show_poets(update, context)
 
     elif text == "🔎 جستجوی اشعار":
+
         await start_search(update, context)
 
     elif text == "🎲 شعر تصادفی":
+
         await random_poem(update, context)
 
+    elif text == "🔮 فال حافظ":
+
+        await hafez_faal(update, context)
+
     else:
+
         await message.reply_text(
             "این بخش هنوز فعال نشده است."
         )
