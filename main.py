@@ -11,6 +11,7 @@ from telegram.ext import (
 
 from config import BOT_TOKEN
 from database import initialize_database
+from services.ganjoor import ganjoor
 
 from handlers.start import start_command
 from handlers.poets import show_poets, show_poet_details
@@ -27,6 +28,11 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def shutdown(application):
+    await ganjoor.close()
+    logger.info("Ganjoor API connection closed.")
 
 
 async def callback_router(update, context):
@@ -129,6 +135,7 @@ def main():
     application = (
         Application.builder()
         .token(BOT_TOKEN)
+        .post_shutdown(shutdown)
         .build()
     )
 
